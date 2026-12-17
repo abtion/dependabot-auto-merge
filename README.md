@@ -100,7 +100,7 @@ It's recommended to use trailing commas for rule lines as it prevents potential 
 
 ## Config rules
 
-Each dependency in the PR is judged on its own: of the rules that match it, the last one decides how big its update may be. The PR merges only when every dependency is within its own rule, so a rule for one dependency never decides for another in the same group. A dependency that no rule matches stops the merge. Each rule can have these fields:
+Each dependency in the PR is judged on its own: of the rules that match it, the last one decides how big its update may be. The PR merges only when every dependency is within its own rule, so a rule for one dependency never decides for another in the same group. A dependency that no rule matches stops the merge, so a config with only `dependency-name` rules must name every dependency a PR lists (a Rails bump also lists activesupport, railties and the other Rails gems); start with a catch-all rule, as in the examples, to avoid that. Each rule can have these fields:
 
 | Field | Description |
 |-------|-------------|

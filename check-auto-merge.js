@@ -17,6 +17,9 @@ const updateTypeLevels = {
 // A dependency without a known update type (Dependabot does not always say,
 // and fetch-metadata cannot always work it out), or without a matching rule,
 // stops the merge: a pull request that cannot be judged waits for a person.
+//
+// Returns { shouldMerge, matchedRule }: matchedRule is the rule that stopped the
+// merge, or on a merge the last dependency's rule (null when no rule was reached).
 function checkAutoMerge({ config, updatedDependencies, packageEcosystem }) {
   if (!Array.isArray(updatedDependencies) || updatedDependencies.length === 0) {
     console.log("No updated dependencies, merge: false")

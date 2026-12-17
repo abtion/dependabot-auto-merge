@@ -88,7 +88,7 @@ describe("checkAutoMerge", () => {
     assert.equal(result.matchedRule, null)
   })
 
-  it("does not let a rule for one dependency decide for the others in its pull request", () => {
+  it("does not merge a dependency no rule matches, even when another in its pull request has a rule", () => {
     const config = [{ "dependency-name": "rails", "update-type": "semver-patch" }]
     const result = checkAutoMerge({
       config,
