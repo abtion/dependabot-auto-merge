@@ -15,9 +15,12 @@ inputs:
 runs:
   using: composite
   steps:
+    # v3 works out each dependency's update type from the commit message's
+    # "Updates `x` from a to b" lines, which grouped and security updates need:
+    # v2 left those without one. Pinned by SHA: this step runs with the token.
     - name: Dependabot metadata
       id: meta
-      uses: dependabot/fetch-metadata@v2
+      uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
       with:
         github-token: ${{ inputs.github-token }}
 
@@ -26,9 +29,8 @@ runs:
       uses: actions/github-script@v8
       env:
         AUTO_MERGE_CONFIG: ${{ inputs.config }}
-        DEP_NAMES: ${{ steps.meta.outputs.dependency-names }}
+        UPDATED_DEPENDENCIES: ${{ steps.meta.outputs.updated-dependencies-json }}
         PACKAGE_ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
-        UPDATE_TYPE: ${{ steps.meta.outputs.update-type }}
       with:
         script: |
           const { checkAutoMerge } = require('${{ github.action_path }}/check-auto-merge');
@@ -38,9 +40,10 @@ runs:
 
           const result = checkAutoMerge({
             config: JSON.parse(configJson),
-            dependencyNames: process.env.DEP_NAMES.split(/,\s*/),
+            // Each dependency with its own update type, so one without a
+            // known type stops the merge instead of being left out.
+            updatedDependencies: JSON.parse(process.env.UPDATED_DEPENDENCIES || '[]'),
             packageEcosystem: process.env.PACKAGE_ECOSYSTEM,
-            updateType: process.env.UPDATE_TYPE,
           });
           console.log(`Result: ${JSON.stringify(result)}`);
           core.setOutput('should_merge', result.shouldMerge ? 'true' : 'false');

@@ -2,14 +2,17 @@ const { describe, it } = require("node:test")
 const assert = require("node:assert/strict")
 const { checkAutoMerge } = require("./check-auto-merge")
 
+// fetch-metadata's updated-dependencies-json, with the same update type for each name.
+const deps = (updateType, ...names) =>
+  names.map((dependencyName) => ({ dependencyName, updateType }))
+
 describe("checkAutoMerge", () => {
   it("matches a catch-all rule", () => {
     const config = [{ "update-type": "semver-minor" }]
     const result = checkAutoMerge({
       config,
-      dependencyNames: ["nokogiri"],
+      updatedDependencies: deps("version-update:semver-patch", "nokogiri"),
       packageEcosystem: "bundler",
-      updateType: "version-update:semver-patch",
     })
     assert.equal(result.shouldMerge, true)
   })
@@ -18,9 +21,8 @@ describe("checkAutoMerge", () => {
     const config = [{ "update-type": "semver-minor" }]
     const result = checkAutoMerge({
       config,
-      dependencyNames: ["nokogiri"],
+      updatedDependencies: deps("version-update:semver-major", "nokogiri"),
       packageEcosystem: "bundler",
-      updateType: "version-update:semver-major",
     })
     assert.equal(result.shouldMerge, false)
   })
@@ -32,9 +34,8 @@ describe("checkAutoMerge", () => {
     ]
     const result = checkAutoMerge({
       config,
-      dependencyNames: ["rails"],
+      updatedDependencies: deps("version-update:semver-minor", "rails"),
       packageEcosystem: "bundler",
-      updateType: "version-update:semver-minor",
     })
     assert.equal(result.shouldMerge, false)
     assert.deepEqual(result.matchedRule, {
@@ -50,9 +51,8 @@ describe("checkAutoMerge", () => {
     ]
     const result = checkAutoMerge({
       config,
-      dependencyNames: ["nokogiri"],
+      updatedDependencies: deps("version-update:semver-minor", "nokogiri"),
       packageEcosystem: "bundler",
-      updateType: "version-update:semver-minor",
     })
     assert.equal(result.shouldMerge, true)
   })
@@ -61,9 +61,8 @@ describe("checkAutoMerge", () => {
     const config = [{ "package-ecosystem": "npm", "update-type": "semver-minor" }]
     const result = checkAutoMerge({
       config,
-      dependencyNames: ["lodash"],
+      updatedDependencies: deps("version-update:semver-patch", "lodash"),
       packageEcosystem: "bundler",
-      updateType: "version-update:semver-patch",
     })
     assert.equal(result.shouldMerge, false)
   })
@@ -72,9 +71,8 @@ describe("checkAutoMerge", () => {
     const config = [{ "package-ecosystem": "npm", "update-type": "semver-minor" }]
     const result = checkAutoMerge({
       config,
-      dependencyNames: ["lodash"],
+      updatedDependencies: deps("version-update:semver-patch", "lodash"),
       packageEcosystem: "npm",
-      updateType: "version-update:semver-patch",
     })
     assert.equal(result.shouldMerge, true)
   })
@@ -83,9 +81,8 @@ describe("checkAutoMerge", () => {
     const config = [{ "dependency-name": "rails", "update-type": "semver-minor" }]
     const result = checkAutoMerge({
       config,
-      dependencyNames: ["nokogiri"],
+      updatedDependencies: deps("version-update:semver-patch", "nokogiri"),
       packageEcosystem: "bundler",
-      updateType: "version-update:semver-patch",
     })
     assert.equal(result.shouldMerge, false)
     assert.equal(result.matchedRule, null)
@@ -95,10 +92,75 @@ describe("checkAutoMerge", () => {
     const config = [{ "dependency-name": "rails", "update-type": "semver-patch" }]
     const result = checkAutoMerge({
       config,
-      dependencyNames: ["activesupport", "rails", "railties"],
+      updatedDependencies: deps(
+        "version-update:semver-patch",
+        "activesupport",
+        "rails",
+        "railties",
+      ),
       packageEcosystem: "bundler",
-      updateType: "version-update:semver-patch",
     })
     assert.equal(result.shouldMerge, true)
+  })
+
+  it("judges a group by its highest update type", () => {
+    const config = [{ "update-type": "semver-minor" }]
+    const result = checkAutoMerge({
+      config,
+      updatedDependencies: [
+        { dependencyName: "cross-spawn", updateType: "version-update:semver-minor" },
+        { dependencyName: "i18next", updateType: "version-update:semver-major" },
+      ],
+      packageEcosystem: "npm",
+    })
+    assert.equal(result.shouldMerge, false)
+  })
+
+  it("merges a group whose updates are all within the allowed level", () => {
+    const config = [{ "update-type": "semver-minor" }]
+    const result = checkAutoMerge({
+      config,
+      updatedDependencies: [
+        { dependencyName: "cross-spawn", updateType: "version-update:semver-minor" },
+        { dependencyName: "minimatch", updateType: "version-update:semver-patch" },
+      ],
+      packageEcosystem: "npm",
+    })
+    assert.equal(result.shouldMerge, true)
+  })
+
+  it("never merges when no dependency has an update type (abtion/adonisjs-template#536)", () => {
+    const config = [{ "update-type": "semver-minor" }]
+    const result = checkAutoMerge({
+      config,
+      updatedDependencies: [
+        { dependencyName: "i18next", updateType: "" },
+        { dependencyName: "cross-spawn", updateType: "" },
+      ],
+      packageEcosystem: "npm",
+    })
+    assert.equal(result.shouldMerge, false)
+    assert.equal(result.matchedRule, null)
+  })
+
+  it("never merges when one dependency of a group has no update type", () => {
+    const config = [{ "update-type": "semver-minor" }]
+    const result = checkAutoMerge({
+      config,
+      updatedDependencies: [
+        { dependencyName: "i18next", updateType: null },
+        { dependencyName: "cross-spawn", updateType: "version-update:semver-patch" },
+      ],
+      packageEcosystem: "npm",
+    })
+    assert.equal(result.shouldMerge, false)
+  })
+
+  it("never merges when there are no updated dependencies", () => {
+    const config = [{ "update-type": "semver-minor" }]
+    for (const updatedDependencies of [[], undefined, null]) {
+      const result = checkAutoMerge({ config, updatedDependencies, packageEcosystem: "npm" })
+      assert.equal(result.shouldMerge, false)
+    }
   })
 })

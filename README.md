@@ -137,8 +137,10 @@ Only auto-merge npm dependencies:
 
 ## How it works
 
-1. Fetches Dependabot metadata (dependency name, ecosystem, update type)
-2. Evaluates your config rules to decide if the PR should be merged
+1. Fetches Dependabot metadata: the ecosystem, and each updated dependency with its update type
+2. Evaluates your config rules against the highest update type among the dependencies, so a group is judged by its biggest bump
 3. If approved, reviews the PR and enables auto-merge
+
+A PR is never merged when any of its dependencies has no known update type, or when it names none: it is left for a person. Dependabot does not always state the update type (security updates don't), and it is worked out from the versions in the commit message; when that fails too, the PR cannot be judged. Before v1.2.0 such a PR counted as a patch and was merged, whatever its version jump.
 
 The PR will only actually merge once all branch protection requirements (CI checks, reviews, etc.) are satisfied.
