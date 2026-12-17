@@ -8,7 +8,7 @@
     "bump:patch": "npm version patch -m \"chore(release): %s\"",
     "bump:minor": "npm version minor -m \"chore(release): %s\"",
     "bump:major": "npm version major -m \"chore(release): %s\"",
-    "tag:push": "git push origin main --tags"
+    "tag:push": "git push --follow-tags origin main"
   },
   "license": "MIT",
   "private": true
