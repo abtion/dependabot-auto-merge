@@ -58,7 +58,7 @@ describe("checkAutoMerge", () => {
   })
 
   it("filters by package-ecosystem", () => {
-    const config = [{ "package-ecosystem": "npm", "update-type": "semver-minor" }]
+    const config = [{ "package-ecosystem": "npm_and_yarn", "update-type": "semver-minor" }]
     const result = checkAutoMerge({
       config,
       updatedDependencies: deps("version-update:semver-patch", "lodash"),
@@ -68,11 +68,11 @@ describe("checkAutoMerge", () => {
   })
 
   it("matches when package-ecosystem matches", () => {
-    const config = [{ "package-ecosystem": "npm", "update-type": "semver-minor" }]
+    const config = [{ "package-ecosystem": "npm_and_yarn", "update-type": "semver-minor" }]
     const result = checkAutoMerge({
       config,
       updatedDependencies: deps("version-update:semver-patch", "lodash"),
-      packageEcosystem: "npm",
+      packageEcosystem: "npm_and_yarn",
     })
     assert.equal(result.shouldMerge, true)
   })
@@ -88,8 +88,26 @@ describe("checkAutoMerge", () => {
     assert.equal(result.matchedRule, null)
   })
 
-  it("handles multiple dependency names", () => {
+  it("does not let a rule for one dependency decide for the others in its pull request", () => {
     const config = [{ "dependency-name": "rails", "update-type": "semver-patch" }]
+    const result = checkAutoMerge({
+      config,
+      updatedDependencies: deps(
+        "version-update:semver-patch",
+        "activesupport",
+        "rails",
+        "railties",
+      ),
+      packageEcosystem: "bundler",
+    })
+    assert.equal(result.shouldMerge, false)
+  })
+
+  it("merges a Rails patch, whose pull request also updates the other Rails gems", () => {
+    const config = [
+      { "update-type": "semver-minor" },
+      { "dependency-name": "rails", "update-type": "semver-patch" },
+    ]
     const result = checkAutoMerge({
       config,
       updatedDependencies: deps(
@@ -103,7 +121,61 @@ describe("checkAutoMerge", () => {
     assert.equal(result.shouldMerge, true)
   })
 
-  it("judges a group by its highest update type", () => {
+  it("does not merge a Rails minor, though the other Rails gems are within the catch-all rule", () => {
+    const config = [
+      { "update-type": "semver-minor" },
+      { "dependency-name": "rails", "update-type": "semver-patch" },
+    ]
+    const result = checkAutoMerge({
+      config,
+      updatedDependencies: deps(
+        "version-update:semver-minor",
+        "activesupport",
+        "rails",
+        "railties",
+      ),
+      packageEcosystem: "bundler",
+    })
+    assert.equal(result.shouldMerge, false)
+    assert.deepEqual(result.matchedRule, {
+      "dependency-name": "rails",
+      "update-type": "semver-patch",
+    })
+  })
+
+  it("does not merge another dependency's major because a rule allows majors for rails", () => {
+    const config = [
+      { "update-type": "semver-patch" },
+      { "dependency-name": "rails", "update-type": "semver-major" },
+    ]
+    const result = checkAutoMerge({
+      config,
+      updatedDependencies: [
+        { dependencyName: "rails", updateType: "version-update:semver-patch" },
+        { dependencyName: "nokogiri", updateType: "version-update:semver-major" },
+      ],
+      packageEcosystem: "bundler",
+    })
+    assert.equal(result.shouldMerge, false)
+  })
+
+  it("merges a group where each dependency is within its own rule", () => {
+    const config = [
+      { "update-type": "semver-minor" },
+      { "dependency-name": "rails", "update-type": "semver-patch" },
+    ]
+    const result = checkAutoMerge({
+      config,
+      updatedDependencies: [
+        { dependencyName: "rails", updateType: "version-update:semver-patch" },
+        { dependencyName: "nokogiri", updateType: "version-update:semver-minor" },
+      ],
+      packageEcosystem: "bundler",
+    })
+    assert.equal(result.shouldMerge, true)
+  })
+
+  it("does not merge a group with one update above the allowed level", () => {
     const config = [{ "update-type": "semver-minor" }]
     const result = checkAutoMerge({
       config,
@@ -111,7 +183,7 @@ describe("checkAutoMerge", () => {
         { dependencyName: "cross-spawn", updateType: "version-update:semver-minor" },
         { dependencyName: "i18next", updateType: "version-update:semver-major" },
       ],
-      packageEcosystem: "npm",
+      packageEcosystem: "npm_and_yarn",
     })
     assert.equal(result.shouldMerge, false)
   })
@@ -124,7 +196,7 @@ describe("checkAutoMerge", () => {
         { dependencyName: "cross-spawn", updateType: "version-update:semver-minor" },
         { dependencyName: "minimatch", updateType: "version-update:semver-patch" },
       ],
-      packageEcosystem: "npm",
+      packageEcosystem: "npm_and_yarn",
     })
     assert.equal(result.shouldMerge, true)
   })
@@ -137,7 +209,7 @@ describe("checkAutoMerge", () => {
         { dependencyName: "i18next", updateType: "" },
         { dependencyName: "cross-spawn", updateType: "" },
       ],
-      packageEcosystem: "npm",
+      packageEcosystem: "npm_and_yarn",
     })
     assert.equal(result.shouldMerge, false)
     assert.equal(result.matchedRule, null)
@@ -151,7 +223,7 @@ describe("checkAutoMerge", () => {
         { dependencyName: "i18next", updateType: null },
         { dependencyName: "cross-spawn", updateType: "version-update:semver-patch" },
       ],
-      packageEcosystem: "npm",
+      packageEcosystem: "npm_and_yarn",
     })
     assert.equal(result.shouldMerge, false)
   })
@@ -159,7 +231,11 @@ describe("checkAutoMerge", () => {
   it("never merges when there are no updated dependencies", () => {
     const config = [{ "update-type": "semver-minor" }]
     for (const updatedDependencies of [[], undefined, null]) {
-      const result = checkAutoMerge({ config, updatedDependencies, packageEcosystem: "npm" })
+      const result = checkAutoMerge({
+        config,
+        updatedDependencies,
+        packageEcosystem: "npm_and_yarn",
+      })
       assert.equal(result.shouldMerge, false)
     }
   })

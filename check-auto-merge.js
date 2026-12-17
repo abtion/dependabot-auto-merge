@@ -9,58 +9,55 @@ const updateTypeLevels = {
   "version-update:semver-major": 3,
 }
 
-// The highest update level among the pull request's dependencies, or null when
-// there are none or any of them has no known update type (Dependabot does not
-// always say, and fetch-metadata cannot always work it out). A pull request
-// that cannot be judged is never merged: it waits for a person.
-function highestLevel(updatedDependencies) {
-  if (!Array.isArray(updatedDependencies) || updatedDependencies.length === 0) return null
-
-  let highest = 0
-  for (const dependency of updatedDependencies) {
-    const level = updateTypeLevels[dependency?.updateType]
-    if (!level) return null
-    highest = Math.max(highest, level)
-  }
-  return highest
-}
-
+// Each dependency is judged on its own: the last rule that matches it says how
+// big its update may be, and the pull request merges only when every
+// dependency is within its own rule. A rule for one dependency never decides
+// for another in the same group.
+//
+// A dependency without a known update type (Dependabot does not always say,
+// and fetch-metadata cannot always work it out), or without a matching rule,
+// stops the merge: a pull request that cannot be judged waits for a person.
 function checkAutoMerge({ config, updatedDependencies, packageEcosystem }) {
-  const actualLevel = highestLevel(updatedDependencies)
-  if (actualLevel === null) {
-    const unknown = (updatedDependencies ?? [])
-      .filter((dependency) => !updateTypeLevels[dependency?.updateType])
-      .map((dependency) => dependency?.dependencyName ?? "(unnamed)")
-    console.log(
-      `Unknown update type for ${unknown.length ? unknown.join(", ") : "every dependency"}, merge: false`,
-    )
+  if (!Array.isArray(updatedDependencies) || updatedDependencies.length === 0) {
+    console.log("No updated dependencies, merge: false")
     return { shouldMerge: false, matchedRule: null }
   }
 
-  const dependencyNames = updatedDependencies.map((dependency) => dependency.dependencyName)
-  let shouldMerge = false
   let matchedRule = null
-
-  for (const rule of config) {
-    let matches = true
-    if (rule["dependency-name"] && !dependencyNames.includes(rule["dependency-name"])) {
-      matches = false
-    }
-    if (rule["package-ecosystem"] && rule["package-ecosystem"] !== packageEcosystem) {
-      matches = false
+  for (const dependency of updatedDependencies) {
+    const name = dependency?.dependencyName
+    const actualLevel = updateTypeLevels[dependency?.updateType]
+    if (!actualLevel) {
+      console.log(`${name ?? "(unnamed)"}: unknown update type, merge: false`)
+      return { shouldMerge: false, matchedRule: null }
     }
 
-    if (!matches) continue
+    const rule = lastMatchingRule(config, name, packageEcosystem)
+    matchedRule = rule
+    if (!rule) {
+      console.log(`${name}: no rule matches, merge: false`)
+      return { shouldMerge: false, matchedRule: null }
+    }
 
     const allowedLevel = semverLevels[rule["update-type"]] || 0
-    shouldMerge = actualLevel <= allowedLevel
-    matchedRule = rule
+    const allowed = actualLevel <= allowedLevel
     console.log(
-      `Matches: ${JSON.stringify(rule)}, highest update level ${actualLevel}, allowed ${allowedLevel}, merge: ${shouldMerge}`,
+      `${name}: ${dependency.updateType}, rule ${JSON.stringify(rule)}, merge: ${allowed}`,
     )
+    if (!allowed) return { shouldMerge: false, matchedRule: rule }
   }
 
-  return { shouldMerge, matchedRule }
+  return { shouldMerge: true, matchedRule }
+}
+
+function lastMatchingRule(config, dependencyName, packageEcosystem) {
+  let matched = null
+  for (const rule of config) {
+    if (rule["dependency-name"] && rule["dependency-name"] !== dependencyName) continue
+    if (rule["package-ecosystem"] && rule["package-ecosystem"] !== packageEcosystem) continue
+    matched = rule
+  }
+  return matched
 }
 
 module.exports = { checkAutoMerge }
